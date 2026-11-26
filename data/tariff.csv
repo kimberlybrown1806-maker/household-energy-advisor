@@ -1,0 +1,2 @@
+tariff_name,fixed_charge_jmd,tier_1_limit_kwh,tier_1_rate_jmd_per_kwh,tier_2_limit_kwh,tier_2_rate_jmd_per_kwh,tier_3_rate_jmd_per_kwh,is_fictional,notes
+Household Energy Advisor Demo Tariff,500,100,45,200,50,55,TRUE,"FICTIONAL EDUCATIONAL TARIFF. Not an official JPS tariff. Used only for demonstrating estimated household electricity costs."

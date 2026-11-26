@@ -1,0 +1,13 @@
+appliance,category,reference_wattage_w,source_name,source_basis,date_accessed,notes
+12,000 BTU Inverter Air Conditioner,Cooling,1022,JPS Electricity Cost Guide,Derived from 184 kWh/month at 6 hours/day,2026-11-26,Representative average operating wattage; actual use varies by model and duty cycle
+15–18 cu ft Inverter Refrigerator,Kitchen,89,JPS Electricity Cost Guide,Derived from 64 kWh/month at 24 hours/day,2026-11-26,Average operating wattage estimate; refrigerator cycles on and off
+Ceiling or Standing Fan,Cooling,119,JPS Electricity Cost Guide,Derived from 43 kWh/month at 12 hours/day,2026-11-26,Representative operating wattage; actual fan wattage varies
+50-inch LCD or LED TV,Entertainment,150,JPS Electricity Cost Guide,Derived from 54 kWh/month at 12 hours/day,2026-11-26,Representative average operating wattage
+Electric Stove,Kitchen,1800,JPS Electricity Cost Guide,Derived from 162 kWh/month at 3 hours/day,2026-11-26,Representative average usage assumption
+Electric Water Heater,Water Heating,1800,JPS Electricity Cost Guide,Derived from 108 kWh/month at 2 hours/day,2026-11-26,Representative average usage assumption
+Clothes Dryer,Laundry,2462,JPS Electricity Cost Guide,Derived from 64 kWh/month at 6 hours/week,2026-11-26,Uses 26 assumed hours/month based on 6 hours/week
+Washing Machine,Laundry,369,JPS Electricity Cost Guide,Derived from 9.6 kWh/month at 6 hours/week,2026-11-26,Uses 26 assumed hours/month based on 6 hours/week
+LED Bulb,Lighting,8,JPS Electricity Cost Guide,Derived from 5 kWh/month for 4 bulbs at 5 hours/day,2026-11-26,Per-bulb estimate based on four bulbs
+Laptop,Computing,90,JPS Electricity Cost Guide,Derived from 16.2 kWh/month at 6 hours/day,2026-11-26,Representative average operating wattage
+Wi-Fi Router,Computing,7,JPS Electricity Cost Guide,Derived from 5 kWh/month at 24 hours/day,2026-11-26,Representative continuous operating wattage
+Pool Pump,Outdoor,1506,JPS Electricity Cost Guide,Derived from 225.9 kWh/month at 5 hours/day,2026-11-26,Non-inverter pool pump reference
