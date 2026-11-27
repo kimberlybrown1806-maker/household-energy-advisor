@@ -2,7 +2,14 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import base64
+import re
+from datetime import datetime
 from pathlib import Path
+
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None
 
 # -----------------------------------
 # PAGE CONFIGURATION
@@ -298,6 +305,92 @@ st.markdown(f"""
 
 
 # -----------------------------------
+# BILL HISTORY HELPER FUNCTIONS
+# -----------------------------------
+
+def extract_pdf_text(uploaded_file):
+    """Extract selectable text from every page of an uploaded PDF."""
+    if pdfplumber is None:
+        raise ImportError(
+            "pdfplumber is not installed. Run: pip install pdfplumber"
+        )
+
+    uploaded_file.seek(0)
+
+    pages = []
+    with pdfplumber.open(uploaded_file) as pdf:
+        for page in pdf.pages:
+            pages.append(page.extract_text() or "")
+
+    return "\n".join(pages)
+
+
+def find_kwh_values(text):
+    """Find possible kWh values. Results must be checked by the user."""
+    patterns = [
+        r"(?:energy|electricity|total|consumption|usage)"
+        r"[^\n]{0,50}?(\d+(?:,\d{3})*(?:\.\d+)?)\s*kwh",
+        r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*kwh"
+    ]
+
+    values = []
+
+    for pattern in patterns:
+        matches = re.findall(pattern, text, flags=re.IGNORECASE)
+        for match in matches:
+            try:
+                value = float(match.replace(",", ""))
+                if value > 0 and value not in values:
+                    values.append(value)
+            except (ValueError, AttributeError):
+                continue
+
+    return values
+
+
+def find_date_range(text):
+    """Try common numeric date formats and return a possible date range."""
+    date_pattern = (
+        r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})"
+        r"\s*(?:to|through|-|–|—)\s*"
+        r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})"
+    )
+
+    match = re.search(date_pattern, text, flags=re.IGNORECASE)
+
+    if not match:
+        return None, None
+
+    date_formats = [
+        "%d/%m/%Y", "%d-%m-%Y",
+        "%m/%d/%Y", "%m-%d-%Y",
+        "%d/%m/%y", "%d-%m-%y",
+        "%m/%d/%y", "%m-%d-%y"
+    ]
+
+    parsed_dates = []
+
+    for date_text in match.groups():
+        parsed_date = None
+
+        for date_format in date_formats:
+            try:
+                parsed_date = datetime.strptime(
+                    date_text, date_format
+                ).date()
+                break
+            except ValueError:
+                continue
+
+        if parsed_date is None:
+            return None, None
+
+        parsed_dates.append(parsed_date)
+
+    return parsed_dates[0], parsed_dates[1]
+
+
+# -----------------------------------
 # SIDEBAR NAVIGATION
 # -----------------------------------
 
@@ -312,6 +405,7 @@ page = st.sidebar.radio(
         "Appliances",
         "Energy Analytics",
         "What-if Simulator",
+        "Bill History",
         "Saving Tips",
         "AI Assistant"
     ]
@@ -326,6 +420,9 @@ st.sidebar.caption("Smart Energy. Better Savings.")
 
 if "appliances" not in st.session_state:
     st.session_state.appliances = []
+
+if "bill_history" not in st.session_state:
+    st.session_state.bill_history = []
 
 # -----------------------------------
 # PROTOTYPE DISCLAIMER
@@ -826,6 +923,288 @@ elif page == "What-if Simulator":
 
 
 # -----------------------------------
+# BILL HISTORY PAGE
+# -----------------------------------
+
+elif page == "Bill History":
+
+    st.title("Electricity Bill History")
+    st.write(
+        "Upload your electricity bills to track household energy "
+        "consumption and compare usage across billing periods."
+    )
+    st.divider()
+
+    if pdfplumber is None:
+        st.error(
+            "The pdfplumber package is not installed. "
+            "Install it using: pip install pdfplumber"
+        )
+
+    st.subheader("Upload an Electricity Bill")
+
+    uploaded_file = st.file_uploader(
+        "Choose a PDF electricity bill",
+        type=["pdf"],
+        help="Upload a PDF containing your electricity billing information.",
+        key="bill_pdf_uploader"
+    )
+
+    detected_kwh = None
+    detected_start = None
+    detected_end = None
+
+    if uploaded_file is not None:
+
+        if pdfplumber is None:
+            st.warning(
+                "PDF reading is unavailable until pdfplumber is installed. "
+                "You can still enter the bill details manually below."
+            )
+        else:
+            try:
+                extracted_text = extract_pdf_text(uploaded_file)
+
+                with st.expander("View Extracted Bill Text"):
+                    st.text(
+                        extracted_text
+                        if extracted_text.strip()
+                        else "No selectable text was found in this PDF."
+                    )
+
+                if extracted_text.strip():
+
+                    kwh_values = find_kwh_values(extracted_text)
+                    detected_start, detected_end = find_date_range(
+                        extracted_text
+                    )
+
+                    if kwh_values:
+                        st.success(
+                            f"Found {len(kwh_values)} possible "
+                            "electricity usage value(s). Please verify "
+                            "the correct value before saving."
+                        )
+                        detected_kwh = st.selectbox(
+                            "Select the correct detected kWh value",
+                            kwh_values,
+                            key="detected_kwh_selection"
+                        )
+                    else:
+                        st.warning(
+                            "No kWh value could be detected. "
+                            "Please enter the value manually."
+                        )
+
+                    if detected_start and detected_end:
+                        st.success(
+                            "A possible billing period was detected. "
+                            "Please confirm the dates below."
+                        )
+                    else:
+                        st.warning(
+                            "The billing dates could not be detected. "
+                            "Please enter them manually."
+                        )
+
+                else:
+                    st.warning(
+                        "This PDF does not contain selectable text. "
+                        "It may be a scanned document. Enter the details "
+                        "manually below."
+                    )
+
+            except Exception as error:
+                st.error(f"Unable to read this PDF: {error}")
+
+    st.divider()
+    st.subheader("Confirm Bill Information")
+
+    with st.form("bill_history_form"):
+
+        bill_name = st.text_input(
+            "Bill Name",
+            placeholder="e.g. January 2026 Electricity Bill"
+        )
+
+        date_col1, date_col2 = st.columns(2)
+
+        with date_col1:
+            start_date = st.date_input(
+                "Billing Start Date",
+                value=detected_start,
+                key="bill_start_date"
+            )
+
+        with date_col2:
+            end_date = st.date_input(
+                "Billing End Date",
+                value=detected_end,
+                key="bill_end_date"
+            )
+
+        energy_value = st.number_input(
+            "Electricity Usage (kWh)",
+            min_value=0.0,
+            value=float(detected_kwh or 0.0),
+            step=1.0,
+            key="bill_energy_value"
+        )
+
+        save_bill = st.form_submit_button(
+            "Save Bill Record",
+            use_container_width=True
+        )
+
+        if save_bill:
+
+            if not bill_name.strip():
+                st.error("Please enter a bill name.")
+
+            elif end_date <= start_date:
+                st.error(
+                    "The billing end date must be after "
+                    "the billing start date."
+                )
+
+            elif energy_value <= 0:
+                st.error(
+                    "Please enter a valid electricity usage value."
+                )
+
+            else:
+                duplicate = any(
+                    bill["Start Date"] == str(start_date)
+                    and bill["End Date"] == str(end_date)
+                    for bill in st.session_state.bill_history
+                )
+
+                if duplicate:
+                    st.warning(
+                        "A bill record for this billing period "
+                        "already exists."
+                    )
+                else:
+                    bill_record = {
+                        "Bill Name": bill_name.strip(),
+                        "Start Date": str(start_date),
+                        "End Date": str(end_date),
+                        "Energy Usage (kWh)": float(energy_value)
+                    }
+
+                    st.session_state.bill_history.append(bill_record)
+                    st.success("Bill record saved successfully!")
+                    st.rerun()
+
+    # -----------------------------------
+    # DISPLAY BILL HISTORY
+    # -----------------------------------
+
+    st.divider()
+    st.subheader("Your Saved Bill Records")
+
+    if st.session_state.bill_history:
+
+        history_df = pd.DataFrame(st.session_state.bill_history)
+        history_df["End Date"] = pd.to_datetime(history_df["End Date"])
+        history_df = history_df.sort_values("End Date")
+
+        st.dataframe(
+            history_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        metric_col1, metric_col2, metric_col3 = st.columns(3)
+
+        with metric_col1:
+            st.metric("Number of Bills", len(history_df))
+
+        with metric_col2:
+            st.metric(
+                "Total Energy Usage",
+                f"{history_df['Energy Usage (kWh)'].sum():,.2f} kWh"
+            )
+
+        with metric_col3:
+            st.metric(
+                "Average Bill Usage",
+                f"{history_df['Energy Usage (kWh)'].mean():,.2f} kWh"
+            )
+
+        st.divider()
+        st.subheader("Electricity Usage Over Time")
+
+        fig = px.line(
+            history_df,
+            x="End Date",
+            y="Energy Usage (kWh)",
+            markers=True,
+            title="Historical Electricity Consumption"
+        )
+        fig.update_layout(
+            xaxis_title="Billing End Date",
+            yaxis_title="Energy Usage (kWh)"
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        if len(history_df) >= 2:
+
+            earliest = history_df.iloc[0]
+            latest = history_df.iloc[-1]
+
+            difference = (
+                latest["Energy Usage (kWh)"]
+                - earliest["Energy Usage (kWh)"]
+            )
+
+            st.subheader("Usage Comparison")
+
+            if difference > 0:
+                st.warning(
+                    f"Your latest bill shows {difference:.2f} kWh more "
+                    "usage than your earliest saved bill."
+                )
+            elif difference < 0:
+                st.success(
+                    f"Your latest bill shows {abs(difference):.2f} kWh "
+                    "less usage than your earliest saved bill."
+                )
+            else:
+                st.info(
+                    "Your earliest and latest bills show the same "
+                    "electricity consumption."
+                )
+
+        csv_data = history_df.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            "Download Bill History (CSV)",
+            data=csv_data,
+            file_name="electricity_bill_history.csv",
+            mime="text/csv"
+        )
+
+        st.divider()
+
+        if st.button("Clear All Bill Records"):
+            st.session_state.bill_history = []
+            st.success("Bill history cleared.")
+            st.rerun()
+
+    else:
+        st.info(
+            "No electricity bills have been saved yet. "
+            "Upload your first bill and enter its information above."
+        )
+
+    st.caption(
+        "Bill records are stored in the active Streamlit session only. "
+        "They are not permanently saved and may be lost when the session ends."
+    )
+
+
+# -----------------------------------
 # SAVING TIPS PAGE
 # -----------------------------------
 
@@ -1281,4 +1660,3 @@ elif page == "AI Assistant":
             }
         ]
         st.rerun()
-
