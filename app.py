@@ -391,6 +391,213 @@ def find_date_range(text):
 
 
 # -----------------------------------
+# CALCULATION SETTINGS AND SHARED HELPERS
+# -----------------------------------
+
+DAYS_PER_MONTH = 30
+TARIFF_JMD_PER_KWH = 50.00  # Fictional demonstration rate, not an official JPS rate.
+CURRENCY = "JMD"
+TOP_APPLIANCES = 5
+
+BASELINE_TIPS = [
+    "Turn off lights when leaving a room.",
+    "Use LED bulbs instead of traditional bulbs.",
+    "Unplug chargers and electronics when not in use.",
+    "Avoid leaving appliances running unnecessarily.",
+    "Use natural ventilation when weather permits.",
+    "Wash full loads of clothes where practical.",
+    "Air-dry clothes instead of using an electric dryer.",
+    "Keep refrigerator doors closed as much as possible.",
+    "Clean air-conditioner filters regularly.",
+    "Use energy-efficient appliances where possible."
+]
+
+RECOMMENDATION_RULES = {
+    "air conditioner": [
+        "Set the air conditioner to approximately 25–26°C where comfortable.",
+        "Reduce unnecessary air-conditioning hours.",
+        "Clean air-conditioner filters regularly."
+    ],
+    "aircon": [
+        "Reduce unnecessary air-conditioning hours.",
+        "Use a fan to support cooling where practical."
+    ],
+    "refrigerator": [
+        "Keep the refrigerator door closed.",
+        "Check the door seals regularly.",
+        "Allow proper ventilation around the refrigerator."
+    ],
+    "fridge": [
+        "Avoid opening the refrigerator door unnecessarily.",
+        "Check the refrigerator door seals."
+    ],
+    "television": [
+        "Turn off the television when nobody is watching.",
+        "Avoid leaving the television on standby unnecessarily."
+    ],
+    "tv": ["Turn off the television when it is not being used."],
+    "washing machine": ["Wash full loads where practical.", "Use cold-water settings where suitable."],
+    "washer": ["Wash full loads where practical.", "Avoid running the machine for very small loads."],
+    "dryer": ["Air-dry clothes when practical.", "Clean the lint filter regularly."],
+    "water heater": ["Use the water heater only when needed.", "Reduce unnecessary hot-water use."],
+    "light": ["Switch off lights in empty rooms.", "Use LED bulbs."],
+    "bulb": ["Use LED bulbs.", "Switch off lights when they are not needed."],
+    "fan": ["Switch off fans in unoccupied rooms.", "Use natural ventilation when comfortable."],
+    "computer": ["Enable power-saving settings.", "Shut down the computer when it is not in use."],
+    "laptop": ["Use power-saving settings.", "Unplug the charger when charging is complete where practical."]
+}
+
+
+def get_appliance_values(appliance):
+    """Read appliance details from either the original app or standard keys."""
+    name = appliance.get("name", appliance.get("Appliance"))
+    watts = appliance.get("watts", appliance.get("Power (Watts)"))
+    hours = appliance.get("hours", appliance.get("Hours Per Day"))
+    quantity = appliance.get("quantity", appliance.get("Quantity"))
+    if not name:
+        raise ValueError("Appliance name is required.")
+    try:
+        watts, hours, quantity = float(watts), float(hours), int(quantity)
+    except (TypeError, ValueError):
+        raise ValueError("Watts, hours and quantity must be valid numbers.")
+    if watts <= 0:
+        raise ValueError("Appliance watts must be greater than zero.")
+    if hours < 0 or hours > 24:
+        raise ValueError("Daily usage hours must be between 0 and 24.")
+    if quantity <= 0:
+        raise ValueError("Appliance quantity must be greater than zero.")
+    return name, watts, hours, quantity
+
+
+def calculate_appliance_usage(appliance):
+    """Calculate daily and monthly kWh for one appliance."""
+    name, watts, hours, quantity = get_appliance_values(appliance)
+    daily_kwh = watts * hours * quantity / 1000
+    monthly_kwh = daily_kwh * DAYS_PER_MONTH
+    result = appliance.copy()
+    result.update({
+        "name": name, "watts": watts, "hours": hours, "quantity": quantity,
+        "daily_kwh": round(daily_kwh, 2),
+        "monthly_kwh": round(monthly_kwh, 2),
+        "Daily Usage (kWh)": round(daily_kwh, 2),
+        "Monthly Usage (kWh)": round(monthly_kwh, 2)
+    })
+    return result
+
+
+def calculate_household_totals(appliances):
+    """Calculate appliance-level and total household energy usage."""
+    if not isinstance(appliances, list):
+        raise ValueError("Appliances must be provided as a list.")
+    calculated = [calculate_appliance_usage(item) for item in appliances]
+    return {
+        "appliances": calculated,
+        "total_daily_kwh": round(sum(x["daily_kwh"] for x in calculated), 2),
+        "total_monthly_kwh": round(sum(x["monthly_kwh"] for x in calculated), 2)
+    }
+
+
+def estimate_cost(monthly_kwh, tariff=None):
+    """Estimate monthly cost using the app's clearly labelled fictional tariff."""
+    if tariff is None:
+        tariff = TARIFF_JMD_PER_KWH
+    try:
+        monthly_kwh, tariff = float(monthly_kwh), float(tariff)
+    except (TypeError, ValueError):
+        raise ValueError("Usage and tariff must be valid numbers.")
+    if monthly_kwh < 0 or tariff < 0:
+        raise ValueError("Usage and tariff cannot be negative.")
+    return round(monthly_kwh * tariff, 2)
+
+
+def get_baseline_tips():
+    """Return a fresh copy of the general energy-saving tips."""
+    return BASELINE_TIPS.copy()
+
+
+def get_personalized_recommendations(appliances):
+    """Rank the highest-consuming appliances and match them with rules-based tips."""
+    household = calculate_household_totals(appliances)
+    ranked = sorted(household["appliances"], key=lambda item: item["monthly_kwh"], reverse=True)
+    recommendations = []
+    for appliance in ranked[:TOP_APPLIANCES]:
+        appliance_name = appliance["name"]
+        search_name = appliance_name.lower()
+        matched = []
+        for keyword, tips in RECOMMENDATION_RULES.items():
+            if keyword in search_name:
+                matched.extend(tips)
+        if not matched:
+            matched = ["Reduce unnecessary operating hours.", "Switch off the appliance when it is not needed."]
+        recommendations.append({
+            "appliance": appliance_name,
+            "monthly_kwh": appliance["monthly_kwh"],
+            "tips": list(dict.fromkeys(matched))
+        })
+    return recommendations
+
+
+# -----------------------------------
+# METER-READING HELPERS FOR BILL HISTORY
+# -----------------------------------
+
+def load_meter_readings(uploaded_csv):
+    """Validate cumulative meter readings from a CSV (date,meter_reading)."""
+    try:
+        uploaded_csv.seek(0)
+        data = pd.read_csv(uploaded_csv)
+    except Exception as error:
+        raise ValueError(f"Unable to read CSV file: {error}")
+    required = {"date", "meter_reading"}
+    if not required.issubset(data.columns):
+        raise ValueError("CSV must contain date and meter_reading columns.")
+    if data.empty:
+        raise ValueError("The CSV file contains no meter readings.")
+    data["date"] = pd.to_datetime(data["date"], errors="coerce")
+    data["meter_reading"] = pd.to_numeric(data["meter_reading"], errors="coerce")
+    if data["date"].isna().any():
+        raise ValueError("Invalid or missing dates found in the CSV.")
+    if data["meter_reading"].isna().any():
+        raise ValueError("Invalid or missing meter readings found in the CSV.")
+    if (data["meter_reading"] < 0).any():
+        raise ValueError("Meter readings cannot be negative.")
+    data = data.sort_values("date").reset_index(drop=True)
+    if data["date"].duplicated().any():
+        raise ValueError("Duplicate meter-reading dates found.")
+    if len(data) < 2:
+        raise ValueError("At least two readings are required to calculate usage.")
+    differences = data["meter_reading"].diff()
+    if (differences.dropna() < 0).any():
+        raise ValueError("Cumulative meter readings cannot decrease between readings.")
+    data["consumption_kwh"] = differences
+    return data
+
+
+def calculate_meter_trend(data):
+    """Summarize consumption calculated from cumulative meter readings."""
+    if "consumption_kwh" not in data.columns:
+        raise ValueError("Consumption data is missing.")
+    consumption = data["consumption_kwh"].dropna()
+    if consumption.empty:
+        raise ValueError("Not enough readings to calculate a trend.")
+    average = consumption.mean()
+    if len(consumption) >= 2:
+        if consumption.iloc[-1] > consumption.iloc[0]:
+            trend = "Increasing"
+        elif consumption.iloc[-1] < consumption.iloc[0]:
+            trend = "Decreasing"
+        else:
+            trend = "Stable"
+    else:
+        trend = "Insufficient data"
+    return {
+        "total_consumption_kwh": round(consumption.sum(), 2),
+        "average_consumption_kwh": round(average, 2),
+        "trend": trend
+    }
+
+
+# -----------------------------------
 # SIDEBAR NAVIGATION
 # -----------------------------------
 
@@ -404,7 +611,6 @@ page = st.sidebar.radio(
         "Dashboard",
         "Appliances",
         "Energy Analytics",
-        "What-if Simulator",
         "Bill History",
         "Saving Tips",
         "AI Assistant"
@@ -687,29 +893,21 @@ elif page == "Energy Analytics":
 
     if len(st.session_state.appliances) > 0:
 
-        analytics_data = []
-
-        for item in st.session_state.appliances:
-            daily_energy = (
-                item["Power (Watts)"]
-                * item["Hours Per Day"]
-                * item["Quantity"]
-            ) / 1000
-
-            monthly_energy = daily_energy * 30
-
-            analytics_data.append({
+        household_totals = calculate_household_totals(st.session_state.appliances)
+        analytics_df = pd.DataFrame([
+            {
                 "Appliance": item["Appliance"],
-                "Daily Usage (kWh)": daily_energy,
-                "Monthly Usage (kWh)": monthly_energy
-            })
+                "Daily Usage (kWh)": item["Daily Usage (kWh)"],
+                "Monthly Usage (kWh)": item["Monthly Usage (kWh)"]
+            }
+            for item in household_totals["appliances"]
+        ])
 
-        analytics_df = pd.DataFrame(analytics_data)
+        total_daily = household_totals["total_daily_kwh"]
+        total_monthly = household_totals["total_monthly_kwh"]
+        estimated_monthly_cost = estimate_cost(total_monthly)
 
-        total_daily = analytics_df["Daily Usage (kWh)"].sum()
-        total_monthly = analytics_df["Monthly Usage (kWh)"].sum()
-
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
 
         with col1:
             st.metric(
@@ -723,6 +921,13 @@ elif page == "Energy Analytics":
                 f"{total_monthly:.2f} kWh"
             )
 
+        with col3:
+            st.metric(
+                "Estimated Monthly Cost (Fictional Rate)",
+                f"{CURRENCY} ${estimated_monthly_cost:,.2f}"
+            )
+
+        st.caption("Cost uses a fictional demonstration rate of JMD $50.00 per kWh, not an official JPS tariff.")
         st.divider()
         st.subheader("Appliance Energy Breakdown")
 
@@ -762,163 +967,6 @@ elif page == "Energy Analytics":
             "You have not added any appliances yet. "
             "Go to Appliance Management to enter your "
             "household appliances."
-        )
-
-
-# -----------------------------------
-# WHAT-IF SIMULATOR PAGE
-# -----------------------------------
-
-elif page == "What-if Simulator":
-
-    st.title("What-if Energy Simulator")
-    st.write(
-        "Adjust the daily operating hours of your appliances "
-        "to explore possible energy savings."
-    )
-    st.divider()
-
-    if len(st.session_state.appliances) > 0:
-
-        st.subheader("Adjust Appliance Usage")
-        st.caption(
-            "Move the sliders to change how many hours "
-            "each appliance is used per day."
-        )
-
-        original_total = 0
-        adjusted_total = 0
-        comparison_data = []
-
-        for i, item in enumerate(st.session_state.appliances):
-
-            appliance_name = item["Appliance"]
-            watts = item["Power (Watts)"]
-            original_hours = item["Hours Per Day"]
-            quantity = item["Quantity"]
-
-            original_energy = (
-                watts * original_hours * quantity
-            ) / 1000
-
-            st.write(f"**{appliance_name}**")
-
-            adjusted_hours = st.slider(
-                f"Hours per day for {appliance_name}",
-                min_value=0.0,
-                max_value=24.0,
-                value=float(original_hours),
-                step=0.5,
-                key=f"whatif_{i}"
-            )
-
-            adjusted_energy = (
-                watts * adjusted_hours * quantity
-            ) / 1000
-
-            original_total += original_energy
-            adjusted_total += adjusted_energy
-
-            comparison_data.append({
-                "Appliance": appliance_name,
-                "Before Adjustment": original_energy,
-                "After Adjustment": adjusted_energy
-            })
-
-            st.caption(
-                f"Original: {original_energy:.2f} kWh | "
-                f"Adjusted: {adjusted_energy:.2f} kWh"
-            )
-            st.divider()
-
-        daily_savings = original_total - adjusted_total
-        monthly_savings = daily_savings * 30
-
-        if original_total > 0:
-            savings_percentage = (
-                daily_savings / original_total
-            ) * 100
-        else:
-            savings_percentage = 0
-
-        st.subheader("Your Energy Savings")
-
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            st.metric(
-                "Original Daily Usage",
-                f"{original_total:.2f} kWh"
-            )
-
-        with col2:
-            st.metric(
-                "Adjusted Daily Usage",
-                f"{adjusted_total:.2f} kWh",
-                delta=f"{-daily_savings:.2f} kWh"
-            )
-
-        with col3:
-            st.metric(
-                "Estimated Daily Savings",
-                f"{daily_savings:.2f} kWh"
-            )
-
-        st.metric(
-            "Estimated Monthly Savings",
-            f"{monthly_savings:.2f} kWh"
-        )
-
-        st.write(
-            f"Estimated energy usage reduction: "
-            f"{savings_percentage:.1f}%"
-        )
-
-        st.divider()
-        st.subheader("Before and After Comparison")
-
-        comparison_df = pd.DataFrame(comparison_data)
-
-        chart_df = comparison_df.melt(
-            id_vars="Appliance",
-            value_vars=[
-                "Before Adjustment",
-                "After Adjustment"
-            ],
-            var_name="Usage",
-            value_name="Energy (kWh)"
-        )
-
-        fig = px.bar(
-            chart_df,
-            x="Appliance",
-            y="Energy (kWh)",
-            color="Usage",
-            barmode="group",
-            title="Appliance Energy Usage: Before vs After"
-        )
-        st.plotly_chart(fig, use_container_width=True)
-
-        if daily_savings > 0:
-            st.success(
-                "Great! Your adjustments reduce your "
-                "estimated household energy consumption."
-            )
-        elif daily_savings < 0:
-            st.warning(
-                "Your adjustments increase your estimated "
-                "household energy consumption."
-            )
-        else:
-            st.info(
-                "Your energy consumption has not changed. "
-                "Try adjusting an appliance's usage hours."
-            )
-
-    else:
-        st.info(
-            "Please add appliances in Appliance Management "
-            "before using the What-if Simulator."
         )
 
 
@@ -1095,6 +1143,35 @@ elif page == "Bill History":
                     st.session_state.bill_history.append(bill_record)
                     st.success("Bill record saved successfully!")
                     st.rerun()
+
+    # -----------------------------------
+    # OPTIONAL METER-READING CSV (WITHIN BILL HISTORY)
+    # -----------------------------------
+
+    st.divider()
+    st.subheader("Import Cumulative Meter Readings (CSV)")
+    st.write(
+        "You can also upload a CSV containing cumulative meter readings. "
+        "The file must have two columns: date and meter_reading. "
+        "This tool calculates the electricity used between readings."
+    )
+    meter_csv = st.file_uploader(
+        "Choose a meter-reading CSV file",
+        type=["csv"],
+        key="bill_history_meter_csv"
+    )
+    if meter_csv is not None:
+        try:
+            meter_data = load_meter_readings(meter_csv)
+            meter_summary = calculate_meter_trend(meter_data)
+            st.dataframe(meter_data, use_container_width=True, hide_index=True)
+            meter_col1, meter_col2, meter_col3 = st.columns(3)
+            meter_col1.metric("Total Meter Consumption", f"{meter_summary['total_consumption_kwh']:,.2f} kWh")
+            meter_col2.metric("Average Between Readings", f"{meter_summary['average_consumption_kwh']:,.2f} kWh")
+            meter_col3.metric("Consumption Trend", meter_summary["trend"])
+            st.caption("Meter-reading analysis is displayed here as part of Bill History; it does not create a separate Meter Trends page or automatically save a bill record.")
+        except ValueError as error:
+            st.error(str(error))
 
     # -----------------------------------
     # DISPLAY BILL HISTORY
@@ -1596,7 +1673,7 @@ elif page == "Saving Tips":
 
 elif page == "AI Assistant":
 
-    st.title("🤖 Household Energy Assistant")
+    st.title("🤖 9ine Energy Assistant")
     st.write(
         "Your personal space for asking questions about "
         "electricity usage and energy-saving practices."
@@ -1611,7 +1688,7 @@ elif page == "AI Assistant":
             {
                 "role": "assistant",
                 "content": (
-                    "Hello! 👋 Welcome to your Household Energy "
+                    "Hello! 👋 Welcome to 9ine Energy "
                     "Assistant. Ask me about appliance usage, "
                     "electricity consumption, or ways to save energy."
                 )
