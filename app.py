@@ -300,6 +300,22 @@ st.markdown(f"""
     -webkit-text-fill-color: #102a2a !important;
 }}
 
+/* ===== EXTRACTED PDF TEXT PREVIEW ===== */
+.stApp [data-testid="stCode"] pre,
+.stApp [data-testid="stCode"] code,
+.stApp [data-testid="stCode"] *,
+.stApp pre,
+.stApp code {{
+    color: #f2fffc !important;
+    -webkit-text-fill-color: #f2fffc !important;
+    background-color: #062f2d !important;
+    opacity: 1 !important;
+}}
+
+.stApp [data-testid="stExpander"] {{
+    color: #f2fffc !important;
+}}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -486,14 +502,28 @@ def calculate_appliance_usage(appliance):
 
 
 def calculate_household_totals(appliances):
-    """Calculate appliance-level and total household energy usage."""
+    """Calculate appliance-level and total household energy usage.
+
+    Appliance rows are rounded for display, but household totals are calculated
+    from the original unrounded values to avoid accumulating rounding errors.
+    """
     if not isinstance(appliances, list):
         raise ValueError("Appliances must be provided as a list.")
+
     calculated = [calculate_appliance_usage(item) for item in appliances]
+
+    exact_daily_total = 0.0
+    exact_monthly_total = 0.0
+    for appliance in appliances:
+        _name, watts, hours, quantity = get_appliance_values(appliance)
+        exact_daily = watts * hours * quantity / 1000
+        exact_daily_total += exact_daily
+        exact_monthly_total += exact_daily * DAYS_PER_MONTH
+
     return {
         "appliances": calculated,
-        "total_daily_kwh": round(sum(x["daily_kwh"] for x in calculated), 2),
-        "total_monthly_kwh": round(sum(x["monthly_kwh"] for x in calculated), 2)
+        "total_daily_kwh": round(exact_daily_total, 2),
+        "total_monthly_kwh": round(exact_monthly_total, 2)
     }
 
 
@@ -595,6 +625,213 @@ def calculate_meter_trend(data):
         "average_consumption_kwh": round(average, 2),
         "trend": trend
     }
+
+
+
+# -----------------------------------
+# LOCAL KNOWLEDGE RETRIEVAL FOR THE AI ASSISTANT
+# -----------------------------------
+
+ENERGY_KNOWLEDGE = [
+    {
+        "title": "Reduce Excessive Air-Conditioner Use",
+        "text": "Set the air conditioner temperature to approximately 25–26°C where comfortable and avoid cooling rooms that are not being used. This tip is relevant when an air conditioner is one of the highest energy users or is used for more than 6 hours per day. Air conditioners can contribute significantly to household electricity use.",
+        "source": "JPS – Understanding Your JPS Bill / Summer Energy-Saving Guidance"
+    },
+    {
+        "title": "Use Fans to Support Cooling",
+        "text": "Use a ceiling or standing fan to circulate air where practical instead of relying on multiple air conditioners. Fans generally require considerably less electricity than air-conditioning systems. This applies when air-conditioning use is high and a fan is available.",
+        "source": "JPS – Energy-saving guidance"
+    },
+    {
+        "title": "Clean Air-Conditioner Filters",
+        "text": "Clean or maintain air-conditioner filters regularly according to the manufacturer's instructions. Dirty filters can make an air conditioner work harder to cool a room.",
+        "source": "JPS – Summer Energy-Saving Guidance"
+    },
+    {
+        "title": "Reduce Electric Water-Heater Operating Time",
+        "text": "Use a timer so the electric water heater heats water only when needed. Shorter showers may also reduce hot-water demand. Electric water heating can contribute substantially to household electricity consumption. The project tip is triggered when a water heater is used for 2 or more hours per day or ranks among the household's highest energy users.",
+        "source": "JPS – Energy Saving Toolkit"
+    },
+    {
+        "title": "Air-Dry Clothes Where Practical",
+        "text": "Use a clothesline or drying rack instead of an electric dryer when weather and circumstances allow. Air-drying avoids the electricity required to produce heat and tumble clothes in a dryer.",
+        "source": "JPS Energy Saving Toolkit; ENERGY STAR Clothes Washer guidance"
+    },
+    {
+        "title": "Wash Full Loads",
+        "text": "Wait until there is a full load before running the washing machine where practical. Washing machines use a similar amount of energy for small and full loads, so fuller loads can reduce the number of cycles required.",
+        "source": "ENERGY STAR – Clothes Washers: Savings Tips"
+    },
+    {
+        "title": "Use Cold Water for Everyday Laundry",
+        "text": "Use a cold-water washing cycle for ordinary clothing where appropriate. Heating water is a major component of the energy used during clothes washing.",
+        "source": "ENERGY STAR – Clothes Washers: Savings Tips"
+    },
+    {
+        "title": "Keep the Refrigerator Door Closed",
+        "text": "Decide what you need before opening the refrigerator and avoid leaving the door open longer than necessary. Opening the refrigerator allows cold air to escape, requiring the appliance to work to restore its internal temperature.",
+        "source": "JPS Energy Management Tips; ENERGY STAR Refrigerator guidance"
+    },
+    {
+        "title": "Check Refrigerator Door Seals and Airflow",
+        "text": "Ensure refrigerator door seals are airtight and allow adequate ventilation around the appliance. Poor seals allow cold air to escape, while restricted airflow can make the refrigerator work harder.",
+        "source": "ENERGY STAR – Refrigerators: Saving Tips"
+    },
+    {
+        "title": "Turn Off Unused Lights and Use LEDs",
+        "text": "Turn off lights when rooms are not being used and use LED bulbs where possible. Reducing unnecessary lighting hours lowers electricity consumption, and LEDs use less energy than traditional incandescent lighting.",
+        "source": "JPS – Energy Saving Toolkit"
+    },
+    {
+        "title": "Enable Sleep Mode on Computers",
+        "text": "Enable sleep or hibernate mode when a computer is not being actively used. A computer can continue consuming electricity when left fully powered while idle.",
+        "source": "JPS – Energy Saving Toolkit"
+    },
+    {
+        "title": "Switch Off Unused Electronics and Chargers",
+        "text": "Turn off or unplug chargers and electronics when they are not needed, where safe and practical. Some electronics and chargers continue drawing electricity while idle or left connected.",
+        "source": "JPS – Energy Management Tips"
+    },
+    {
+        "title": "How Household Energy Is Estimated",
+        "text": "Daily energy in kilowatt-hours is estimated by multiplying appliance wattage by quantity and hours used per day, then dividing by 1000. Monthly energy in this prototype is estimated using 30 days. The result is an estimate, not actual metered consumption.",
+        "source": "Household Energy Advisor – Data & Content Lead Information, Household Energy Calculation"
+    },
+    {
+        "title": "Understanding the Prototype Tariff",
+        "text": "The current app estimates cost using a flat fictional demonstration rate of JMD 50 per kWh. This is not an official JPS tariff and does not reproduce a real electricity bill, which may include energy charges, fuel charges, customer charges, foreign-exchange adjustments and taxes.",
+        "source": "Household Energy Advisor – Data & Content Lead Information; current app calculation setting"
+    },
+    {
+        "title": "Limits of Household Estimates",
+        "text": "Estimates depend on user-entered operating hours and reference wattages. Actual use varies by appliance model, age, efficiency, settings, household behaviour and operating conditions. Appliances may not draw constant power. Recommendations are general guidance and savings are not guaranteed. The prototype does not connect to a JPS smart meter or customer account.",
+        "source": "Household Energy Advisor – Data & Content Lead Information, Known Limitations"
+    }
+]
+
+
+def _assistant_tokens(text):
+    """Tokenise text for a small, dependency-free local retrieval index."""
+    return re.findall(r"[a-z0-9]+", str(text).lower())
+
+
+def retrieve_energy_knowledge(question, limit=3):
+    """Rank approved knowledge passages using TF-IDF cosine similarity."""
+    documents = [item["title"] + " " + item["text"] for item in ENERGY_KNOWLEDGE]
+    query_tokens = _assistant_tokens(question)
+    if not query_tokens:
+        return []
+
+    tokenised_docs = [_assistant_tokens(doc) for doc in documents]
+    vocabulary = set(query_tokens)
+    for tokens in tokenised_docs:
+        vocabulary.update(tokens)
+
+    doc_freq = {
+        term: sum(1 for tokens in tokenised_docs if term in set(tokens))
+        for term in vocabulary
+    }
+
+    def vector(tokens):
+        counts = {}
+        for token in tokens:
+            counts[token] = counts.get(token, 0) + 1
+        total = max(len(tokens), 1)
+        return {
+            term: (count / total) * (1 + __import__('math').log((1 + len(tokenised_docs)) / (1 + doc_freq.get(term, 0))))
+            for term, count in counts.items()
+        }
+
+    q_vector = vector(query_tokens)
+    q_norm = sum(value * value for value in q_vector.values()) ** 0.5
+    ranked = []
+    for item, tokens in zip(ENERGY_KNOWLEDGE, tokenised_docs):
+        d_vector = vector(tokens)
+        d_norm = sum(value * value for value in d_vector.values()) ** 0.5
+        dot = sum(value * d_vector.get(term, 0.0) for term, value in q_vector.items())
+        score = dot / (q_norm * d_norm) if q_norm and d_norm else 0.0
+        ranked.append((score, item))
+
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [
+        {**item, "score": round(score, 3)}
+        for score, item in ranked[:limit]
+        if score >= 0.04
+    ]
+
+
+def build_energy_assistant_reply(question, appliances):
+    """Create a grounded response from retrieved guidance and live app data."""
+    question_lower = question.lower()
+    matches = retrieve_energy_knowledge(question)
+    parts = []
+    sources = []
+
+    # Use the existing application calculations for personal household answers.
+    if appliances:
+        try:
+            totals = calculate_household_totals(appliances)
+            ranked = sorted(
+                totals["appliances"],
+                key=lambda item: item["monthly_kwh"],
+                reverse=True
+            )
+            if any(word in question_lower for word in [
+                "my usage", "my household", "my appliances", "how much", "monthly energy",
+                "daily energy", "electricity use", "consume", "consumption", "highest", "most energy",
+                "cost", "bill", "expensive"
+            ]):
+                parts.append(
+                    f"Based on the appliances currently entered, your estimated household use is "
+                    f"**{totals['total_daily_kwh']:.2f} kWh per day** and "
+                    f"**{totals['total_monthly_kwh']:.2f} kWh over 30 days**."
+                )
+                if ranked:
+                    top = ranked[0]
+                    parts.append(
+                        f"Your highest estimated energy user is **{top['name']}**, at "
+                        f"{top['monthly_kwh']:.2f} kWh per month."
+                    )
+                if any(word in question_lower for word in ["cost", "bill", "expensive"]):
+                    estimate = estimate_cost(totals["total_monthly_kwh"])
+                    parts.append(
+                        f"Using this app's flat fictional rate of JMD $50.00 per kWh, "
+                        f"the illustrative monthly cost is **JMD ${estimate:,.2f}**. "
+                        "This is not an official JPS bill estimate."
+                    )
+        except (ValueError, TypeError, KeyError):
+            pass
+
+    if matches:
+        best = matches[0]
+        parts.append(f"**{best['title']}**\n\n{best['text']}")
+        sources.extend(item["source"] for item in matches[:2])
+        if len(matches) > 1:
+            parts.append(
+                "Other related guidance: " + "; ".join(item["title"] for item in matches[1:]) + "."
+            )
+    elif not parts:
+        return (
+            "I couldn't find a sufficiently relevant answer in the Household Energy Advisor's "
+            "approved energy guidance. Try asking about air-conditioning, fans, refrigerators, "
+            "water heaters, laundry, lighting, computers, electricity calculations or the "
+            "prototype tariff."
+        ), []
+
+    if not parts:
+        return (
+            "I can help with general energy-saving guidance and calculations based on appliances "
+            "you have entered. Add your appliances on the Appliances page for a personalised estimate."
+        ), []
+
+    reply = "\n\n".join(parts)
+    if sources:
+        reply += "\n\n**Supporting sources:** " + " | ".join(dict.fromkeys(sources))
+    if not appliances and any(word in question_lower for word in ["my", "household", "appliance", "cost", "bill"]):
+        reply += "\n\nFor a household-specific calculation, first add your appliances on the Appliances page."
+    reply += "\n\n*Note: Advice and estimates are for this educational prototype. Actual consumption and savings vary.*"
+    return reply, matches
 
 
 # -----------------------------------
@@ -989,81 +1226,120 @@ elif page == "Bill History":
             "Install it using: pip install pdfplumber"
         )
 
-    st.subheader("Upload an Electricity Bill")
+    st.subheader("Upload a Bill or Meter-Reading File")
+    st.write(
+        "Use this single upload area for either a PDF electricity bill or "
+        "a CSV file containing cumulative meter readings. The app will "
+        "process the file according to its format."
+    )
 
     uploaded_file = st.file_uploader(
-        "Choose a PDF electricity bill",
-        type=["pdf"],
-        help="Upload a PDF containing your electricity billing information.",
-        key="bill_pdf_uploader"
+        "Choose a PDF bill or meter-reading CSV",
+        type=["pdf", "csv"],
+        help=(
+            "PDF: extracts possible kWh usage and billing dates. "
+            "CSV: analyses cumulative meter readings using date and "
+            "meter_reading columns."
+        ),
+        key="bill_history_unified_uploader"
     )
 
     detected_kwh = None
     detected_start = None
     detected_end = None
+    meter_data = None
 
     if uploaded_file is not None:
+        uploaded_name = uploaded_file.name.lower()
 
-        if pdfplumber is None:
-            st.warning(
-                "PDF reading is unavailable until pdfplumber is installed. "
-                "You can still enter the bill details manually below."
-            )
-        else:
+        if uploaded_name.endswith(".pdf"):
+            st.info("PDF electricity bill detected.")
+            if pdfplumber is None:
+                st.warning(
+                    "PDF reading is unavailable until pdfplumber is installed. "
+                    "You can still enter the bill details manually below."
+                )
+            else:
+                try:
+                    extracted_text = extract_pdf_text(uploaded_file)
+
+                    with st.expander("View Extracted Bill Text", expanded=True):
+                        preview_text = (
+                            extracted_text
+                            if extracted_text.strip()
+                            else "No selectable text was found in this PDF."
+                        )
+                        # A code block provides a predictable high-contrast
+                        # surface for the extracted text preview.
+                        st.code(preview_text, language=None)
+
+                    if extracted_text.strip():
+                        kwh_values = find_kwh_values(extracted_text)
+                        detected_start, detected_end = find_date_range(
+                            extracted_text
+                        )
+
+                        if kwh_values:
+                            st.success(
+                                f"Found {len(kwh_values)} possible electricity "
+                                "usage value(s). Please verify the correct value "
+                                "before saving."
+                            )
+                            detected_kwh = st.selectbox(
+                                "Select the correct detected kWh value",
+                                kwh_values,
+                                key="detected_kwh_selection"
+                            )
+                        else:
+                            st.warning(
+                                "No kWh value could be detected. "
+                                "Please enter the value manually."
+                            )
+
+                        if detected_start and detected_end:
+                            st.success(
+                                "A possible billing period was detected. "
+                                "Please confirm the dates below."
+                            )
+                        else:
+                            st.warning(
+                                "The billing dates could not be detected. "
+                                "Please enter them manually."
+                            )
+                    else:
+                        st.warning(
+                            "This PDF does not contain selectable text. It may "
+                            "be a scanned document. Enter the details manually."
+                        )
+                except Exception as error:
+                    st.error(f"Unable to read this PDF: {error}")
+
+        elif uploaded_name.endswith(".csv"):
+            st.info("Cumulative meter-reading CSV detected.")
             try:
-                extracted_text = extract_pdf_text(uploaded_file)
-
-                with st.expander("View Extracted Bill Text"):
-                    st.text(
-                        extracted_text
-                        if extracted_text.strip()
-                        else "No selectable text was found in this PDF."
-                    )
-
-                if extracted_text.strip():
-
-                    kwh_values = find_kwh_values(extracted_text)
-                    detected_start, detected_end = find_date_range(
-                        extracted_text
-                    )
-
-                    if kwh_values:
-                        st.success(
-                            f"Found {len(kwh_values)} possible "
-                            "electricity usage value(s). Please verify "
-                            "the correct value before saving."
-                        )
-                        detected_kwh = st.selectbox(
-                            "Select the correct detected kWh value",
-                            kwh_values,
-                            key="detected_kwh_selection"
-                        )
-                    else:
-                        st.warning(
-                            "No kWh value could be detected. "
-                            "Please enter the value manually."
-                        )
-
-                    if detected_start and detected_end:
-                        st.success(
-                            "A possible billing period was detected. "
-                            "Please confirm the dates below."
-                        )
-                    else:
-                        st.warning(
-                            "The billing dates could not be detected. "
-                            "Please enter them manually."
-                        )
-
-                else:
-                    st.warning(
-                        "This PDF does not contain selectable text. "
-                        "It may be a scanned document. Enter the details "
-                        "manually below."
-                    )
-
-            except Exception as error:
-                st.error(f"Unable to read this PDF: {error}")
+                meter_data = load_meter_readings(uploaded_file)
+                meter_summary = calculate_meter_trend(meter_data)
+                st.dataframe(
+                    meter_data, use_container_width=True, hide_index=True
+                )
+                meter_col1, meter_col2, meter_col3 = st.columns(3)
+                meter_col1.metric(
+                    "Total Meter Consumption",
+                    f"{meter_summary['total_consumption_kwh']:,.2f} kWh"
+                )
+                meter_col2.metric(
+                    "Average Between Readings",
+                    f"{meter_summary['average_consumption_kwh']:,.2f} kWh"
+                )
+                meter_col3.metric(
+                    "Consumption Trend", meter_summary["trend"]
+                )
+                st.caption(
+                    "Meter-reading analysis is shown here for comparison. "
+                    "It does not automatically create a bill-history record."
+                )
+            except ValueError as error:
+                st.error(str(error))
 
     st.divider()
     st.subheader("Confirm Bill Information")
@@ -1143,35 +1419,6 @@ elif page == "Bill History":
                     st.session_state.bill_history.append(bill_record)
                     st.success("Bill record saved successfully!")
                     st.rerun()
-
-    # -----------------------------------
-    # OPTIONAL METER-READING CSV (WITHIN BILL HISTORY)
-    # -----------------------------------
-
-    st.divider()
-    st.subheader("Import Cumulative Meter Readings (CSV)")
-    st.write(
-        "You can also upload a CSV containing cumulative meter readings. "
-        "The file must have two columns: date and meter_reading. "
-        "This tool calculates the electricity used between readings."
-    )
-    meter_csv = st.file_uploader(
-        "Choose a meter-reading CSV file",
-        type=["csv"],
-        key="bill_history_meter_csv"
-    )
-    if meter_csv is not None:
-        try:
-            meter_data = load_meter_readings(meter_csv)
-            meter_summary = calculate_meter_trend(meter_data)
-            st.dataframe(meter_data, use_container_width=True, hide_index=True)
-            meter_col1, meter_col2, meter_col3 = st.columns(3)
-            meter_col1.metric("Total Meter Consumption", f"{meter_summary['total_consumption_kwh']:,.2f} kWh")
-            meter_col2.metric("Average Between Readings", f"{meter_summary['average_consumption_kwh']:,.2f} kWh")
-            meter_col3.metric("Consumption Trend", meter_summary["trend"])
-            st.caption("Meter-reading analysis is displayed here as part of Bill History; it does not create a separate Meter Trends page or automatically save a bill record.")
-        except ValueError as error:
-            st.error(str(error))
 
     # -----------------------------------
     # DISPLAY BILL HISTORY
@@ -1675,12 +1922,18 @@ elif page == "AI Assistant":
 
     st.title("🤖 9ine Energy Assistant")
     st.write(
-        "Your personal space for asking questions about "
-        "electricity usage and energy-saving practices."
+        "Ask general questions about household energy or get explanations "
+        "based on the appliances you have entered in the app."
     )
 
     st.info(
-        "Research Prototype: Fictional Tariff and Simulated Data"
+        "This assistant uses local TF-IDF text retrieval over the project's "
+        "approved energy guidance, together with the app's existing Python "
+        "calculations. It does not use a generative AI model or an external API."
+    )
+    st.caption(
+        "The prototype uses a fictional JMD $50.00/kWh demonstration rate. "
+        "It is not an official JPS tariff or bill calculator."
     )
 
     if "chat_history" not in st.session_state:
@@ -1688,9 +1941,9 @@ elif page == "AI Assistant":
             {
                 "role": "assistant",
                 "content": (
-                    "Hello! 👋 Welcome to 9ine Energy "
-                    "Assistant. Ask me about appliance usage, "
-                    "electricity consumption, or ways to save energy."
+                    "Hello! 👋 I'm 9ine Energy Assistant. I can explain energy-saving tips, "
+                    "help you understand electricity estimates, and use the appliances "
+                    "you entered to answer household-specific questions. What would you like to know?"
                 )
             }
         ]
@@ -1700,7 +1953,7 @@ elif page == "AI Assistant":
             st.markdown(message["content"])
 
     user_question = st.chat_input(
-        "Ask a question about household energy..."
+        "Ask about your appliances, energy use or ways to save..."
     )
 
     if user_question:
@@ -1708,31 +1961,33 @@ elif page == "AI Assistant":
             "role": "user",
             "content": user_question
         })
-
         with st.chat_message("user"):
             st.markdown(user_question)
 
-        assistant_reply = (
-            "Thank you for your question! Your message has "
-            "been received. AI-generated answers will become "
-            "available once the AI functionality has been integrated."
+        assistant_reply, retrieved_passages = build_energy_assistant_reply(
+            user_question,
+            st.session_state.get("appliances", [])
         )
-
         st.session_state.chat_history.append({
             "role": "assistant",
             "content": assistant_reply
         })
-
         with st.chat_message("assistant"):
             st.markdown(assistant_reply)
+            if retrieved_passages:
+                with st.expander("View retrieved knowledge passages"):
+                    for passage in retrieved_passages:
+                        st.markdown(f"**{passage['title']}** · Match score: {passage['score']}")
+                        st.write(passage["text"])
+                        st.caption(f"Source: {passage['source']}")
 
     if st.button("Clear Conversation"):
         st.session_state.chat_history = [
             {
                 "role": "assistant",
                 "content": (
-                    "Hello! 👋 Welcome to your Household Energy "
-                    "Assistant. How can I help you today?"
+                    "Hello! 👋 I'm 9ine Energy Assistant. Ask me about energy use, "
+                    "your entered appliances, or practical ways to save electricity."
                 )
             }
         ]
